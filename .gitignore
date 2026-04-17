@@ -1,0 +1,24 @@
+# Scan output — never commit these; they're target-specific and may contain
+# sensitive response bodies, cookies, internal URLs, etc.
+reports/
+*.findings.json
+*.findings.md
+
+# Local allowlist — user-specific, keep out of VCS.
+allowlist.txt
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# Editor
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# OS
+Thumbs.db

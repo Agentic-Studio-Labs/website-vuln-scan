@@ -1,0 +1,111 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint and validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Python syntax check
+        run: python -m py_compile scripts/*.py
+
+      - name: Shell syntax check
+        run: |
+          for f in scripts/*.sh; do
+            echo "bash -n $f"
+            bash -n "$f"
+          done
+
+      - name: Install shellcheck
+        run: sudo apt-get update && sudo apt-get install -y shellcheck
+
+      - name: Shellcheck
+        run: shellcheck scripts/*.sh
+
+      - name: Validate SKILL.md frontmatter
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          text = Path("SKILL.md").read_text()
+          m = re.match(r"^---\n(.*?)\n---\n", text, re.DOTALL)
+          assert m, "SKILL.md is missing YAML frontmatter"
+          fm = m.group(1)
+          assert "name: website-vuln-scan" in fm, "frontmatter name mismatch"
+          assert fm.count("description:") == 1, "exactly one description: line required"
+          print("SKILL.md frontmatter ok")
+          PY
+
+      - name: Allowlist check unit test
+        run: |
+          mkdir -p /tmp/wptest && cd /tmp/wptest
+          cat > allowlist.txt <<'EOF'
+          example.com
+          *.staging.example.com
+          **.deep.example.com
+          pinned.example.com:8443
+          EOF
+
+          # Each case asserts the expected exit code.
+          set +e
+          python3 "$GITHUB_WORKSPACE/scripts/check_target.py" --target example.com --no-redirect-check
+          test $? -eq 0 || { echo "FAIL: exact match should pass"; exit 1; }
+
+          python3 "$GITHUB_WORKSPACE/scripts/check_target.py" --target evil.com --no-redirect-check
+          test $? -eq 2 || { echo "FAIL: non-allowlisted should exit 2"; exit 1; }
+
+          python3 "$GITHUB_WORKSPACE/scripts/check_target.py" --target api.staging.example.com --no-redirect-check
+          test $? -eq 0 || { echo "FAIL: single-label wildcard should pass"; exit 1; }
+
+          python3 "$GITHUB_WORKSPACE/scripts/check_target.py" --target a.b.c.deep.example.com --no-redirect-check
+          test $? -eq 0 || { echo "FAIL: deep wildcard should pass"; exit 1; }
+
+          python3 "$GITHUB_WORKSPACE/scripts/check_target.py" --target https://pinned.example.com --no-redirect-check
+          test $? -eq 2 || { echo "FAIL: port pin mismatch should exit 2"; exit 1; }
+
+          python3 "$GITHUB_WORKSPACE/scripts/check_target.py" --target https://pinned.example.com:8443 --no-redirect-check
+          test $? -eq 0 || { echo "FAIL: port pin match should pass"; exit 1; }
+
+          echo "all allowlist cases passed"
+
+      - name: Report parser smoke test
+        run: |
+          mkdir -p /tmp/parsetest/raw
+          cat > /tmp/parsetest/raw/nikto.xml <<'EOF'
+          <?xml version="1.0" ?>
+          <niktoscan><scandetails>
+            <item osvdbid="3092">
+              <description>Default admin credentials found on /admin</description>
+              <uri>/admin</uri>
+              <namelink>http://example.com/admin</namelink>
+            </item>
+          </scandetails></niktoscan>
+          EOF
+          cat > /tmp/parsetest/raw/zap-baseline.json <<'EOF'
+          {"site":[{"@name":"http://example.com","alerts":[
+            {"name":"Missing CSP","riskcode":"2","confidence":"3","desc":"no csp","solution":"add csp","cweid":"693","instances":[{"uri":"http://example.com/"}]}
+          ]}]}
+          EOF
+          echo '{"template-id":"csp","info":{"name":"Missing CSP","severity":"medium","description":"csp missing","remediation":"add csp"},"matched-at":"http://example.com/"}' > /tmp/parsetest/raw/nuclei.jsonl
+
+          python3 scripts/parse_reports.py /tmp/parsetest
+          test -f /tmp/parsetest/findings.json
+          test -f /tmp/parsetest/findings.md
+          grep -q "# website-vuln-scan report" /tmp/parsetest/findings.md
+          echo "parser ok"

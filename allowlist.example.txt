@@ -1,0 +1,22 @@
+# website-vuln-scan allowlist
+#
+# Copy this file to one of:
+#   ~/.config/website-vuln-scan/allowlist.txt   (personal, applies everywhere)
+#   ./allowlist.txt                              (project-local, wins over personal)
+#
+# One entry per line. Comments start with '#'. Hostnames only — no scheme.
+#
+# Wildcards:
+#   *.example.com    matches one subdomain label  (api.example.com, but NOT a.b.example.com)
+#   **.example.com   matches any subdomain depth  (a.b.c.example.com)
+#
+# Port pinning (optional):
+#   example.com:8443   restricts to exactly that port
+#
+# The redirect check is one hop deep. If your apex redirects to www, list both.
+
+# ---- examples (delete these before use) ----
+# example.com
+# www.example.com
+# *.staging.example.com
+# localhost:8000
